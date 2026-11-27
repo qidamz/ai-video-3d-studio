@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 3D Video Studio</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+    header {
+      background: #1e293b; border-bottom: 1px solid #334155;
+      padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px;
+      align-items: center; justify-content: space-between; z-index: 20;
+    }
+    .brand { font-weight: 700; font-size: 15px; color: #fb923c; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    input, select, textarea, button {
+      background: #0f172a; color: #f8fafc; border: 1px solid #475569;
+      border-radius: 6px; padding: 6px 10px; font-size: 12px;
+    }
+    input.gas-url { width: 260px; }
+    button { background: #ea580c; border-color: #ea580c; font-weight: 600; cursor: pointer; }
+    button:hover { background: #c2410c; }
+    button.secondary { background: #334155; border-color: #475569; }
+    button.secondary:hover { background: #475569; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .main { flex: 1; display: flex; position: relative; overflow: hidden; }
+
+    /* Panel Brief di Kiri (bisa dibuka/tutup) */
+    .drawer {
+      width: 320px; background: #1e293b; border-right: 1px solid #334155;
+      padding: 14px; overflow-y: auto; z-index: 15; display: none; flex-direction: column; gap: 10px;
+    }
+    .drawer.open { display: flex; }
+    .drawer label { font-size: 11px; color: #94a3b8; display: block; margin-bottom: 3px; }
+    .drawer textarea { width: 100%; min-height: 60px; resize: vertical; }
+    .drawer input { width: 100%; }
+
+    /* Area Kanvas 3D */
+    #canvas-wrap { flex: 1; position: relative; background: radial-gradient(circle at top, #1e293b, #090d16); }
+
+    /* HUD Overlay ala Video Case Study */
+    .hud-left {
+      position: absolute; top: 24px; left: 24px; max-width: 360px;
+      pointer-events: none; z-index: 10;
+    }
+    .hud-badge {
+      display: inline-block; background: rgba(234, 88, 12, 0.2); border: 1px solid #fb923c;
+      color: #fdba74; font-size: 11px; font-weight: 700; padding: 3px 8px;
+      border-radius: 999px; margin-bottom: 8px; text-transform: uppercase;
+    }
+    .hud-title { font-size: 24px; font-weight: 800; line-height: 1.2; margin-bottom: 12px; text-shadow: 0 2px 10px rgba(0,0,0,0.6); }
+    .hud-highlight { color: #fb923c; }
+    .hud-cards { display: flex; flex-direction: column; gap: 8px; }
+    .hud-card {
+      background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(6px);
+      border-left: 3px solid #fb923c; padding: 8px 12px; border-radius: 6px;
+      font-size: 12px; color: #e2e8f0;
+    }
+
+    /* Subtitle & Timeline di Bawah */
+    .bottom-bar {
+      position: absolute; bottom: 0; left: 0; right: 0;
+      background: linear-gradient(transparent, rgba(2, 6, 23, 0.92) 35%);
+      padding: 24px 20px 14px; z-index: 12; display: flex; flex-direction: column; gap: 8px; align-items: center;
+    }
+    .subtitle {
+      background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(148, 163, 184, 0.25);
+      padding: 8px 16px; border-radius: 8px; font-size: 14px; max-width: 780px; text-align: center;
+    }
+    .timeline-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
+    .scene-pill { font-size: 12px; color: #cbd5e1; padding: 4px 10px; background: rgba(30,41,59,0.9); border-radius: 999px; }
+    .status-msg { font-size: 11px; color: #38bdf8; }
+  </style>
+
+  <!-- Three.js via CDN -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header>
+    <div class="brand">🎬 AI 3D Video Studio</div>
+    <div class="controls">
+      <input id="gasUrl" class="gas-url" type="text" placeholder="Tempel Web App URL Google Apps Script..." />
+      <button class="secondary" onclick="loadProjects()">Muat Proyek</button>
+      <select id="projectSelect" onchange="onSelectProject()">
+        <option value="">-- Pilih Proyek --</option>
+      </select>
+      <button class="secondary" onclick="toggleDrawer()">+ Brief Baru</button>
+      <span id="statusText" class="status-msg">Siap</span>
+    </div>
+  </header>
+
+  <div class="main">
+    <aside id="briefDrawer" class="drawer">
+      <h3 style="font-size:14px;">Buat Proyek 3D Baru</h3>
+      <div><label>Nama Tools</label><input id="fNama" placeholder="Contoh: QueuePulse" /></div>
+      <div><label>Masalah Awal</label><textarea id="fMasalah" placeholder="Kendala proses manual..."></textarea></div>
+      <div><label>Solusi & Cara Kerja</label><textarea id="fSolusi" placeholder="Alur sistem & fitur utama..."></textarea></div>
+      <div><label>Dampak & Hasil</label><textarea id="fDampak" placeholder="Angka perubahan / metrik..."></textarea></div>
+      <div><label>Instruksi Tambahan</label><input id="fExtra" placeholder="Contoh: Buat 6 adegan" /></div>
+      <button id="btnGenerate" onclick="submitBrief()">Generate Koreografi 3D</button>
+    </aside>
+
+    <div id="canvas-wrap">
+      <div class="hud-left">
+        <div id="hudBadge" class="hud-badge">MODE PREVIEW</div>
+        <div id="hudTitle" class="hud-title">Pilih proyek atau buat <span class="hud-highlight">brief baru</span></div>
+        <div id="hudCards" class="hud-cards"></div>
+      </div>
+
+      <div class="bottom-bar">
+        <div id="subtitleBox" class="subtitle">Narasi voice-over akan tampil di sini saat adegan diputar.</div>
+        <div class="timeline-row">
+          <button id="btnPlay" onclick="togglePlay()">▶ Putar</button>
+          <button class="secondary" onclick="prevScene()">⏮ Prev</button>
+          <button class="secondary" onclick="nextScene()">Next ⏭</button>
+          <span id="sceneIndicator" class="scene-pill">Scene 0 / 0</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // --- SETUP THREE.JS ---
+    const wrap = document.getElementById('canvas-wrap');
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(42, wrap.clientWidth / wrap.clientHeight, 0.1, 100);
+    camera.position.set(11, 10, 11);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+    renderer.shadowMap.enabled = true;
+    wrap.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 0.5, 0);
+
+    // Pencahayaan
+    scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    dirLight.position.set(10, 18, 10);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    // Lantai & Grid Panggung 3D
+    const floorGroup = new THREE.Group();
+    const floorMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(18, 0.5, 18),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 })
+    );
+    floorMesh.position.y = -0.25;
+    floorMesh.receiveShadow = true;
+    floorGroup.add(floorMesh);
+
+    const grid = new THREE.GridHelper(18, 18, 0x334155, 0x1e293b);
+    grid.position.y = 0.01;
+    floorGroup.add(grid);
+
+    // Blok dekorasi ruangan/denah minimalis
+    const blockGeo = new THREE.BoxGeometry(2.2, 1.2, 1.4);
+    const blockMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
+    const b1 = new THREE.Mesh(blockGeo, blockMat); b1.position.set(-5.5, 0.6, -4.5); b1.castShadow = true; b1.receiveShadow = true;
+    const b2 = new THREE.Mesh(blockGeo, blockMat); b2.position.set(5.5, 0.6, -4.5); b2.castShadow = true; b2.receiveShadow = true;
+    floorGroup.add(b1, b2);
+    scene.add(floorGroup);
+
+    // Wadah dinamis per adegan
+    const actorsGroup = new THREE.Group();
+    const propsGroup = new THREE.Group();
+    scene.add(actorsGroup, propsGroup);
+
+    // Helper label sprite di 3D
+    function makeLabelSprite(text, bgColor = '#0f172a') {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256; canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = bgColor;
+      ctx.beginPath();
+      ctx.roundRect(10, 10, 236, 44, 12);
+      ctx.fill();
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 128, 33);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      const mat = new THREE.SpriteMaterial({ map: tex });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(2.4, 0.6, 1);
+      return sprite;
+    }
+
+    function clearDynamicScene() {
+      while (actorsGroup.children.length) actorsGroup.remove(actorsGroup.children[0]);
+      while (propsGroup.children.length) propsGroup.remove(propsGroup.children[0]);
+    }
+
+    // --- STATE PEMUTARAN ---
+    let projectsCache = [];
+    let currentScenes = [];
+    let sceneIndex = 0;
+    let sceneElapsed = 0;
+    let isPlaying = false;
+    let activeActors = [];
+    let activeCameraAnim = null;
+    let activeChartBars = [];
+
+    function buildScene3D(sc) {
+      clearDynamicScene();
+      activeActors = [];
+      activeChartBars = [];
+
+      // HUD
+      document.getElementById('hudBadge').textContent = `${sc.fase_cerita || 'SCENE'} • ${sc.durasi_detik || 8}s`;
+      const hud = sc.hud_overlay || {};
+      const headline = hud.headline || '';
+      const hi = hud.highlight_word || '';
+      if (hi && headline.includes(hi)) {
+        document.getElementById('hudTitle').innerHTML = headline.replace(hi, `<span class="hud-highlight">${hi}</span>`);
+      } else {
+        document.getElementById('hudTitle').textContent = headline;
+      }
+
+      const cardsEl = document.getElementById('hudCards');
+      cardsEl.innerHTML = '';
+      (hud.cards || []).forEach((c) => {
+        const div = document.createElement('div');
+        div.className = 'hud-card';
+        div.textContent = c;
+        cardsEl.appendChild(div);
+      });
+
+      document.getElementById('subtitleBox').textContent = sc.narasi_vo || '';
+      document.getElementById('sceneIndicator').textContent = `Scene ${sceneIndex + 1} / ${currentScenes.length}`;
+
+      // Actors 3D
+      (sc.actors || []).forEach((act) => {
+        const g = new THREE.Group();
+        const colorNum = parseInt((act.color || '#fb923c').replace('#', ''), 16);
+
+        const body = new THREE.Mesh(
+          new THREE.CapsuleGeometry(0.35, 0.8, 8, 16),
+          new THREE.MeshStandardMaterial({ color: colorNum, roughness: 0.35 })
+        );
+        body.position.y = 0.75;
+        body.castShadow = true;
+        g.add(body);
+
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.5, 0.72, 24),
+          new THREE.MeshBasicMaterial({ color: colorNum, side: THREE.DoubleSide })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.03;
+        g.add(ring);
+
+        const label = makeLabelSprite(act.label || act.id);
+        label.position.y = 1.85;
+        g.add(label);
+
+        const from = act.move_from || [0, 0, 0];
+        const to = act.move_to || from;
+        g.position.set(from[0], from[1] || 0, from[2]);
+        actorsGroup.add(g);
+
+        activeActors.push({
+          group: g,
+          ring,
+          pulse: !!act.ring_pulse,
+          from: new THREE.Vector3(from[0], from[1] || 0, from[2]),
+          to: new THREE.Vector3(to[0], to[1] || 0, to[2])
+        });
+      });
+
+      // Prop 3D
+      const prop = sc.prop_3d || { type: 'none' };
+      if (prop.type === 'floating_phone' || prop.type === 'floating_monitor') {
+        const isPhone = prop.type === 'floating_phone';
+        const frame = new THREE.Mesh(
+          new THREE.BoxGeometry(isPhone ? 1.5 : 3.2, isPhone ? 2.8 : 1.9, 0.14),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.4, roughness: 0.2 })
+        );
+        frame.position.set(0, 2.2, 0);
+        frame.castShadow = true;
+
+        const screen = new THREE.Mesh(
+          new THREE.PlaneGeometry(isPhone ? 1.32 : 2.95, isPhone ? 2.5 : 1.65),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+        );
+        screen.position.set(0, 2.2, 0.08);
+        propsGroup.add(frame, screen);
+      } else if (prop.type === 'bar_chart_3d' && Array.isArray(prop.chart_values)) {
+        prop.chart_values.forEach((item, idx) => {
+          const bar = new THREE.Mesh(
+            new THREE.BoxGeometry(1.1, 1, 1.1),
+            new THREE.MeshStandardMaterial({ color: idx === prop.chart_values.length - 1 ? 0xfb923c : 0x64748b })
+          );
+          const xPos = (idx - (prop.chart_values.length - 1) / 2) * 1.8;
+          bar.position.set(xPos, 0.5, 0);
+          bar.castShadow = true;
+
+          const lbl = makeLabelSprite(`${item.label}: ${item.display_text}`);
+          lbl.position.set(xPos, 2.5, 0);
+          propsGroup.add(bar, lbl);
+
+          activeChartBars.push({
+            mesh: bar,
+            targetHeight: Math.max(0.4, Math.min(4.5, (Number(item.value) || 1) * 0.12))
+          });
+        });
+      } else if (prop.type !== 'none') {
+        const badgeMesh = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.9, 0),
+          new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25 })
+        );
+        badgeMesh.position.set(0, 2.2, 0);
+        propsGroup.add(badgeMesh);
+      }
+
+      // Camera anim
+      const cam = sc.camera || {};
+      const sp = cam.start_pos || [11, 10, 11];
+      const ep = cam.end_pos || [8, 7, 8];
+      const la = cam.look_at || [0, 0.8, 0];
+      activeCameraAnim = {
+        startPos: new THREE.Vector3(sp[0], sp[1], sp[2]),
+        endPos: new THREE.Vector3(ep[0], ep[1], ep[2]),
+        lookAt: new THREE.Vector3(la[0], la[1], la[2])
+      };
+      camera.position.copy(activeCameraAnim.startPos);
+      controls.target.copy(activeCameraAnim.lookAt);
+
+      // Narasi suara browser
+      if ('speechSynthesis' in window && sc.narasi_vo) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(sc.narasi_vo);
+        utter.lang = 'id-ID';
+        window.speechSynthesis.speak(utter);
+      }
+    }
+
+    // --- FUNGSI KONTROL & GAS ---
+    const gasInput = document.getElementById('gasUrl');
+    gasInput.value = localStorage.getItem('GAS_WEB_APP_URL') || '';
+    gasInput.addEventListener('change', () => localStorage.setItem('GAS_WEB_APP_URL', gasInput.value.trim()));
+
+    function setStatus(msg) { document.getElementById('statusText').textContent = msg; }
+
+    window.toggleDrawer = () => document.getElementById('briefDrawer').classList.toggle('open');
+
+    window.loadProjects = async function () {
+      const url = gasInput.value.trim();
+      if (!url) return alert('Masukkan Web App URL Google Apps Script terlebih dahulu.');
+      setStatus('Memuat proyek...');
+      try {
+        const res = await fetch(url);
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || 'Gagal memuat');
+        projectsCache = data.projects || [];
+        const sel = document.getElementById('projectSelect');
+        sel.innerHTML = '<option value="">-- Pilih Proyek --</option>';
+        projectsCache.forEach((p, i) => {
+          const opt = document.createElement('option');
+          opt.value = i;
+          opt.textContent = `${p.nama_tools} (${p.project_id})`;
+          sel.appendChild(opt);
+        });
+        setStatus(`Tersedia ${projectsCache.length} proyek`);
+      } catch (e) {
+        setStatus('Error memuat proyek');
+        alert(e.message);
+      }
+    };
+
+    window.onSelectProject = function () {
+      const idx = document.getElementById('projectSelect').value;
+      if (idx === '') return;
+      const proj = projectsCache[Number(idx)];
+      try {
+        const parsed = typeof proj.raw_json === 'string' ? JSON.parse(proj.raw_json) : proj.raw_json;
+        currentScenes = parsed.scenes || [];
+        sceneIndex = 0;
+        sceneElapsed = 0;
+        isPlaying = false;
+        document.getElementById('btnPlay').textContent = '▶ Putar';
+        if (currentScenes.length > 0) buildScene3D(currentScenes[0]);
+      } catch (e) {
+        alert('Gagal membaca raw_json proyek: ' + e.message);
+      }
+    };
+
+    window.submitBrief = async function () {
+      const url = gasInput.value.trim();
+      if (!url) return alert('Masukkan Web App URL GAS dulu.');
+      const payload = {
+        nama_tools: document.getElementById('fNama').value.trim(),
+        masalah: document.getElementById('fMasalah').value.trim(),
+        solusi: document.getElementById('fSolusi').value.trim(),
+        dampak: document.getElementById('fDampak').value.trim(),
+        instruksi_tambahan: document.getElementById('fExtra').value.trim()
+      };
+      if (!payload.nama_tools || !payload.masalah || !payload.solusi) {
+        return alert('Isi minimal Nama Tools, Masalah, dan Solusi.');
+      }
+
+      const btn = document.getElementById('btnGenerate');
+      btn.disabled = true;
+      setStatus('Generating koreografi 3D...');
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || 'Gagal generate');
+        setStatus('Selesai! Memuat ulang daftar...');
+        document.getElementById('briefDrawer').classList.remove('open');
+        await window.loadProjects();
+        document.getElementById('projectSelect').value = '0';
+        window.onSelectProject();
+      } catch (e) {
+        setStatus('Gagal generate');
+        alert(e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    window.togglePlay = function () {
+      if (!currentScenes.length) return;
+      isPlaying = !isPlaying;
+      document.getElementById('btnPlay').textContent = isPlaying ? '⏸ Pause' : '▶ Putar';
+    };
+
+    window.nextScene = function () {
+      if (!currentScenes.length) return;
+      sceneIndex = (sceneIndex + 1) % currentScenes.length;
+      sceneElapsed = 0;
+      buildScene3D(currentScenes[sceneIndex]);
+    };
+
+    window.prevScene = function () {
+      if (!currentScenes.length) return;
+      sceneIndex = (sceneIndex - 1 + currentScenes.length) % currentScenes.length;
+      sceneElapsed = 0;
+      buildScene3D(currentScenes[sceneIndex]);
+    };
+
+    // --- LOOP ANIMASI ---
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (isPlaying && currentScenes.length > 0) {
+        const sc = currentScenes[sceneIndex];
+        const dur = Number(sc.durasi_detik) || 8;
+        const t = Math.min(1, sceneElapsed / dur);
+
+        // Gerak aktor
+        activeActors.forEach((a) => {
+          a.group.position.lerpVectors(a.from, a.to, t);
+          if (a.pulse) {
+            const s = 1 + 0.25 * Math.sin(now * 0.008);
+            a.ring.scale.set(s, s, 1);
+          }
+        });
+
+        // Tumbuh bar chart 3D
+        activeChartBars.forEach((b) => {
+          const h = THREE.MathUtils.lerp(0.1, b.targetHeight, Math.min(1, t * 1.4));
+          b.mesh.scale.y = h;
+          b.mesh.position.y = h / 2;
+        });
+
+        // Gerak kamera
+        if (activeCameraAnim) {
+          camera.position.lerpVectors(activeCameraAnim.startPos, activeCameraAnim.endPos, t);
+          controls.tar
